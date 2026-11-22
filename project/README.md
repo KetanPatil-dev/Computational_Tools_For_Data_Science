@@ -4,13 +4,14 @@ Frequent-itemset mining on 3.2M real grocery baskets from the Instacart Online G
 A-Priori and PCY are our own implementations, compiled with numba.
 LightGBM adds a supervised next-basket recommender using the LightGBM library.
 
-The notebooks cover five parts of the project:
+The notebooks cover six parts of the project:
 
 - **Data preparation and A-Priori** (`notebooks/01_data_apriori.ipynb`)
 - **PCY, association rules and the rule-based recommender** (`notebooks/02_pcy_rules_recommender.ipynb`)
-- **Spectral clustering** (`notebooks/03_spectral_clustering copy.ipynb`)
+- **Spectral clustering** (`notebooks/03_spectral_clustering.ipynb`)
 - **Louvain communities** (`notebooks/04_louvain.ipynb`)
 - **LightGBM next-basket recommender** (`notebooks/05_lightgbm_recommender.ipynb`)
+- **Mining benchmark: A-Priori vs. PCY, Multistage and Multihash** (`notebooks/06_mining_benchmark.ipynb`)
 
 ## Results
 
@@ -34,6 +35,19 @@ The notebooks cover five parts of the project:
 
   With 2^18 buckets every bucket is frequent, so PCY ends up counting all 34.7M pairs.
 
+**Mining benchmark** (notebook 06: same baskets and thresholds, each run in a fresh process, 2^22 buckets)
+- All four methods return identical pairs and counts at every threshold.
+
+  | Support | A-Priori | PCY | Multistage | Multihash |
+  |---|---|---|---|---|
+  | 1e-4 | 236 MB, 2.3 s | 55 MB, 5.5 s | 31 MB, 7.6 s | 36 MB, 6.0 s |
+  | 5e-5 | 580 MB, 2.7 s | 138 MB, 8.2 s | 52 MB, 8.8 s | 79 MB, 8.2 s |
+  | 2e-5 | 1,089 MB, 3.9 s | 437 MB, 13.8 s | 182 MB, 14.0 s | 478 MB, 16.0 s |
+
+- A-Priori's memory grows with the square of the frequent items: 2.2× more frequent items from 1e-4 to 2e-5 means about 5× more memory. At 2e-5 it keeps counters for 294M pairs, of which 428k are frequent; PCY counts 8.0M, Multistage 1.4M.
+- A-Priori is the fastest at every threshold: PCY trades time (hashing every pair in pass 1, hash lookups in the last pass) for memory.
+- Multihash is worse than PCY at low support: its two half-size tables are 57% frequent at 2e-5 (PCY: 19%).
+
 **Rule-based recommender**
 - Tuned on the validation users, then evaluated once on the 65,444 test users.
 - Hit-rate@10 is 50.6% and precision@10 is 0.085.
@@ -51,7 +65,14 @@ The notebooks cover five parts of the project:
 - So a rule's confidence measures the same basket, not the next one.
 
 **Spectral clustering**
-Description
+- Our own implementation: normalised Laplacian $L_{sym}$, its smallest eigenvectors from a sparse Lanczos solver (`eigsh`), rows scaled to unit length and our own k-means++ (Ng, Jordan & Weiss). It reproduces the three triangles of the week 7 exercise and matches scikit-learn on the karate club (ARI 1.0 for k = 2 and 3).
+- Product graph: frequent pairs (support ≥ 1e-4) with lift above 1, weighted by log(lift), keeping each product's 10 strongest edges. 3,687 products in 22 components; the largest (3,634 products, 16,583 edges) is clustered, the 21 small ones are single-brand product lines.
+- The sparse solver gives the same 150 eigenvalues as the dense one (difference 3e-15) in 0.15 s instead of 2.3 s.
+- A single Fiedler split is useless here: the unnormalised Laplacian cuts off one product, the normalised one the 9 wines and beers.
+- Design choices, compared without the category labels: raw lift gives high modularity by isolating tiny niche groups while one cluster keeps 35–50% of the products; log(lift) with the top-10 sparsification keeps the largest cluster near 20%.
+- k = 50 has the highest modularity (0.59) among k = 10…134; the eigengap points to k = 131, which has lower modularity.
+- At k = 50: NJW reaches modularity 0.590, recursive bipartition 0.567, the unnormalised Laplacian only 0.012 (one cluster of 3,566 products).
+- Agreement with the real categories is weak but above chance: AMI 0.14 with departments and 0.14 with aisles (random labels: 0.00). The purest clusters are product lines and shopping missions (kombucha, cold-pressed juices, ice cream, flavoured waters, fruit bars, baby food), the large ones mix departments.
 
 **Louvain**
 - Our own implementation: moving single vertices by modularity gain, then collapsing every community into one vertex. It is checked by hand on a small graph and against networkx on the karate club.
@@ -129,9 +150,10 @@ On macOS, LightGBM also needs OpenMP (`brew install libomp`); see the
 |---|---|---|
 | `01_data_apriori` | the six files and integrity checks, descriptive statistics, chunked basket loading, train/validation/test split, A-Priori (toy example, brute-force check, full data), frequent triples | ~1 min |
 | `02_pcy_rules_recommender` | PCY step by step on the toy example, PCY = A-Priori, bucket-size experiment, association rules, rule-based recommender (tuned on validation, evaluated once on test), same-basket vs next-basket analysis | ~6 min |
-| `03_spectral_clustering copy` | product graph, spectral clustering, cluster count selection, comparison with product categories | — |
+| `03_spectral_clustering` | product graph, spectral clustering, cluster count selection, comparison with product categories | ~45 s |
 | `04_louvain` | Louvain on a toy graph and the karate club (checked against networkx), the product graph, levels of the hierarchy, stability over 20 vertex orders, resolution parameter, communities vs. departments and aisles | ~4.5 s |
 | `05_lightgbm_recommender` | feature checks, saved user split, candidate coverage, LightGBM validation tuning, feature importance, test comparison and prediction export | ~2.5 min |
+| `06_mining_benchmark` | A-Priori, PCY, Multistage and Multihash at four thresholds: time per pass, peak memory, candidate pairs, frequent buckets | ~2 min |
 
 Notebook 05 uses the saved split from 01 and the saved rule predictions from 02 for
 comparison. Training and validation feature frames are held in memory;
@@ -150,7 +172,8 @@ python -m unittest discover -s tests -v
 | `src/data.py` | loading, chunked basket loader with cache (CSR arrays), held-out next baskets, user split |
 | `src/apriori.py` | A-Priori (triangular matrix), frequent triples, association rules |
 | `src/pcy.py` | PCY, Multistage, Multihash |
-| `src/hashcount.py` | open-addressing hash table for sparse pair and triple counts |
+| `src/hashcount.py` | open-addressing hash table for sparse pair and triple counts, item counting |
+| `src/benchmark.py` | runs each mining method in its own process and records time per pass and peak memory |
 | `src/recommend.py` | rule-based recommender, precision / recall / hit-rate@k |
 | `src/spectral.py` | product graph, Laplacians, spectral clustering, recursive bipartition |
 | `src/louvain.py` | product graph from the rules, modularity, Louvain (local moves, collapse, levels), community summary |

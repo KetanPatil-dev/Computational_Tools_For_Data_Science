@@ -3,11 +3,13 @@
 Pass 1 counts single items; pass 2 counts only pairs of frequent items, stored
 with the triangular-matrix method so every pair has a fixed slot in one array.
 """
+import time
+
 import numpy as np
 import pandas as pd
 from numba import njit
 
-from .hashcount import increment, new_table, table_items
+from .hashcount import count_items, increment, new_table, table_items
 
 # Triangular matrix for n frequent items uses n(n-1)/2 int32 counters; refuse beyond this.
 MAX_TRIANGLE_BYTES = 2 * 1024**3
@@ -45,13 +47,15 @@ def _count_pairs_triangular(indptr, items, index_of, n, max_basket):
     return counts
 
 
-def apriori_pairs(baskets, min_count):
+def apriori_pairs(baskets, min_count, timings=None):
     """Frequent pairs with support count >= min_count.
 
     Returns (pairs, item_counts): pairs is a DataFrame with item_a < item_b and
     count; item_counts[p] is the number of baskets containing product p.
+    If a dict is passed as timings, the seconds of each pass are stored in it.
     """
-    item_counts = np.bincount(baskets.items)
+    t0 = time.perf_counter()
+    item_counts = count_items(baskets.items)
     frequent = np.flatnonzero(item_counts >= min_count)
     n = len(frequent)
     if n * (n - 1) // 2 * 4 > MAX_TRIANGLE_BYTES:
@@ -61,11 +65,14 @@ def apriori_pairs(baskets, min_count):
         )
     index_of = np.full(len(item_counts), -1, dtype=np.int64)
     index_of[frequent] = np.arange(n)
+    t1 = time.perf_counter()
 
     counts = _count_pairs_triangular(
         baskets.indptr, baskets.items, index_of, n, int(baskets.sizes().max())
     )
     k = np.flatnonzero(counts >= min_count)
+    if timings is not None:
+        timings.update({"pass 1 s": t1 - t0, "pass 2 s": time.perf_counter() - t1})
     starts = tri_starts(n)
     i = np.searchsorted(starts, k, side="right") - 1
     j = k - starts[i] + i + 1

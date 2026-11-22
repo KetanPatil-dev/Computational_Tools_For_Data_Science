@@ -57,3 +57,16 @@ def table_items(keys, vals, min_count):
     """(keys, counts) of all entries with count >= min_count."""
     hit = (keys != EMPTY) & (vals >= min_count)
     return keys[hit], vals[hit]
+
+
+@njit(cache=True)
+def _count_items(items, n):
+    counts = np.zeros(n, np.int64)
+    for p in items:
+        counts[p] += 1
+    return counts
+
+
+def count_items(items):
+    """Same result as np.bincount(items), without bincount's temporary int64 copy of all items (~260 MB here)."""
+    return _count_items(items, int(items.max()) + 1)

@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 from numba import njit
 
-from .hashcount import increment, mix, new_table, table_items
+from .hashcount import count_items, increment, mix, new_table, table_items
 
 KEY_BASE = 1 << 20  # product ids < 2^20, so key = a * KEY_BASE + b identifies the pair
 BUCKET_MULTS = np.array([0x2545F4914F6CDD1D, 0x1B873593A1B2C3D5], dtype=np.int64)
@@ -94,26 +94,30 @@ def frequent_pairs(baskets, min_count, method="pcy", n_buckets=1 << 22):
     t0 = time.perf_counter()
     indptr, items = baskets.indptr, baskets.items
     max_basket = int(baskets.sizes().max())
-    item_counts = np.bincount(items)
+    item_counts = count_items(items)
     item_ok = item_counts >= min_count
     all_items = np.ones_like(item_ok)
     no_bitmaps, no_mults = np.zeros((0, 1), np.bool_), np.zeros(0, np.int64)
 
+    passes = []  # seconds of every pass over the baskets
     if method == "pcy":
         counts = _hash_pairs(indptr, items, all_items, n_buckets, BUCKET_MULTS[:1], no_bitmaps, no_mults, max_basket)
         bitmaps = counts >= min_count
     elif method == "multistage":
         first = _hash_pairs(indptr, items, all_items, n_buckets, BUCKET_MULTS[:1], no_bitmaps, no_mults, max_basket)
         first = first >= min_count
+        passes.append(time.perf_counter() - t0)
         counts = _hash_pairs(indptr, items, item_ok, n_buckets, BUCKET_MULTS[1:2], first, BUCKET_MULTS[:1], max_basket)
         bitmaps = np.vstack([first, counts >= min_count])
     else:
         counts = _hash_pairs(indptr, items, all_items, n_buckets // 2, BUCKET_MULTS[:2], no_bitmaps, no_mults, max_basket)
         bitmaps = counts >= min_count
     filter_mults = BUCKET_MULTS[: len(bitmaps)]
+    passes.append(time.perf_counter() - t0 - sum(passes))
 
     keys, vals, n_candidates = _count_candidates(indptr, items, item_ok, bitmaps, filter_mults, max_basket)
     keys, vals = table_items(keys, vals, min_count)
+    passes.append(time.perf_counter() - t0 - sum(passes))
     pairs = pd.DataFrame({"item_a": keys // KEY_BASE, "item_b": keys % KEY_BASE, "count": vals})
     pairs = pairs.sort_values(["count", "item_a", "item_b"], ascending=[False, True, True], ignore_index=True)
 
@@ -129,6 +133,7 @@ def frequent_pairs(baskets, min_count, method="pcy", n_buckets=1 << 22):
         # Last pass: bitmaps (1 bit/bucket) + 12 bytes per candidate pair (triples method)
         "last-pass MB": (bitmaps.size / 8 + 12 * n_candidates) / 1e6,
         "seconds": time.perf_counter() - t0,
+        "pass seconds": passes,
     }
     return pairs, stats
 
