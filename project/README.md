@@ -67,7 +67,7 @@ The notebooks cover six parts of the project:
 **Spectral clustering**
 - Our own implementation: normalised Laplacian $L_{sym}$, its smallest eigenvectors from a sparse Lanczos solver (`eigsh`), rows scaled to unit length and our own k-means++ (Ng, Jordan & Weiss). It reproduces the three triangles of the week 7 exercise and matches scikit-learn on the karate club (ARI 1.0 for k = 2 and 3).
 - Product graph: frequent pairs (support ≥ 1e-4) with lift above 1, weighted by log(lift), keeping each product's 10 strongest edges. 3,687 products in 22 components; the largest (3,634 products, 16,583 edges) is clustered, the 21 small ones are single-brand product lines.
-- The sparse solver gives the same 150 eigenvalues as the dense one (difference 3e-15) in 0.15 s instead of 2.3 s.
+- The sparse solver gives the same 150 eigenvalues as the dense one (difference 3e-15) in 0.6 s instead of 6.0 s.
 - A single Fiedler split is useless here: the unnormalised Laplacian cuts off one product, the normalised one the 9 wines and beers.
 - Design choices, compared without the category labels: raw lift gives high modularity by isolating tiny niche groups while one cluster keeps 35–50% of the products; log(lift) with the top-10 sparsification keeps the largest cluster near 20%.
 - k = 50 has the highest modularity (0.59) among k = 10…134; the eigengap points to k = 131, which has lower modularity.
