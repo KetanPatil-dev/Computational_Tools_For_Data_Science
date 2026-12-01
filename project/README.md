@@ -1,6 +1,6 @@
 # Mining, clustering and recommendation on Instacart baskets
 
-Frequent-itemset mining on 3.2M real grocery baskets from the Instacart Online Grocery Shopping Dataset 2017, and a next-basket recommender built from the mined association rules.
+Frequent-itemset mining on 3.2M real grocery baskets from the Instacart Online Grocery Shopping Dataset 2017, graph clustering of the resulting product graph (spectral clustering and Louvain), and a next-basket recommenders built from the mined association rules.
 A-Priori and PCY are our own implementations, compiled with numba.
 LightGBM adds a supervised next-basket recommender using the LightGBM library.
 
@@ -8,7 +8,7 @@ The notebooks cover five parts of the project:
 
 - **Data preparation and A-Priori** (`notebooks/01_data_apriori.ipynb`)
 - **PCY, association rules and the rule-based recommender** (`notebooks/02_pcy_rules_recommender.ipynb`)
-- **Spectral clustering** (`notebooks/03_spectral_clustering copy.ipynb`)
+- **Spectral clustering** (`notebooks/03_spectral_clustering.ipynb`)
 - **Louvain communities** (`notebooks/04_louvain.ipynb`)
 - **LightGBM next-basket recommender** (`notebooks/05_lightgbm_recommender.ipynb`)
 
@@ -51,7 +51,13 @@ The notebooks cover five parts of the project:
 - So a rule's confidence measures the same basket, not the next one.
 
 **Spectral clustering**
-Description
+- Our own implementation: normalised Laplacian, its k smallest eigenvectors (sparse solver `eigsh`), rows scaled to unit length (Ng, Jordan & Weiss) and our own k-means++. It is checked by hand on a small graph (three connected triangles) and its modularity equals networkx's.
+- The product graph: 3,634 products, edges with lift above 1 weighted by log(lift), keeping the 10 strongest edges of each product. The 21 tiny components (one brand's product line each) are left out.
+- The sparse solver computes the 150 smallest eigenvectors in under a second; a dense solver needs several seconds, growing as n³.
+- A single split by the Fiedler vector (as in the lecture) is not balanced: it cuts off one product (unnormalised Laplacian) or the nine wines and beers (normalised).
+- The eigengap gives no clear number of clusters; modularity is highest at k = 50 (0.59).
+- At k = 50: NJW 0.590 (largest cluster 711 products), recursive bipartition 0.561 (largest 454), unnormalised Laplacian 0.012 (3,566 of 3,634 products in one cluster). Normalisation is essential.
+- Agreement with the real categories is weak but not random: AMI 0.14 with departments and aisles, against 0.00 for shuffled labels. The pure clusters are product lines and shopping missions (Greek yogurts, baby food, sparkling waters, kombucha, ice cream, wines and beers); the large clusters mix departments around everyday staples.
 
 **Louvain**
 - Our own implementation: moving single vertices by modularity gain, then collapsing every community into one vertex. It is checked by hand on a small graph and against networkx on the karate club.
@@ -129,7 +135,7 @@ On macOS, LightGBM also needs OpenMP (`brew install libomp`); see the
 |---|---|---|
 | `01_data_apriori` | the six files and integrity checks, descriptive statistics, chunked basket loading, train/validation/test split, A-Priori (toy example, brute-force check, full data), frequent triples | ~1 min |
 | `02_pcy_rules_recommender` | PCY step by step on the toy example, PCY = A-Priori, bucket-size experiment, association rules, rule-based recommender (tuned on validation, evaluated once on test), same-basket vs next-basket analysis | ~6 min |
-| `03_spectral_clustering copy` | product graph, spectral clustering, cluster count selection, comparison with product categories | — |
+| `03_spectral_clustering` | toy graph checks, product graph and its components, eigenvalues (dense vs. sparse), Fiedler split, graph design choices, choice of k, method comparison, clusters vs. departments and aisles | ~1 min |
 | `04_louvain` | Louvain on a toy graph and the karate club (checked against networkx), the product graph, levels of the hierarchy, stability over 20 vertex orders, resolution parameter, communities vs. departments and aisles | ~4.5 s |
 | `05_lightgbm_recommender` | feature checks, saved user split, candidate coverage, LightGBM validation tuning, feature importance, test comparison and prediction export | ~2.5 min |
 
