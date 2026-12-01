@@ -1,6 +1,6 @@
 # Mining, clustering and recommendation on Instacart baskets
 
-Frequent-itemset mining on 3.2M real grocery baskets from the Instacart Online Grocery Shopping Dataset 2017, and a next-basket recommender built from the mined association rules.
+Frequent-itemset mining on 3.2M real grocery baskets from the Instacart Online Grocery Shopping Dataset 2017, graph clustering of the resulting product graph (spectral clustering and Louvain), and a next-basket recommenders built from the mined association rules.
 A-Priori and PCY are our own implementations, compiled with numba.
 LightGBM adds a supervised next-basket recommender using the LightGBM library.
 
@@ -65,14 +65,13 @@ The notebooks cover six parts of the project:
 - So a rule's confidence measures the same basket, not the next one.
 
 **Spectral clustering**
-- Our own implementation: normalised Laplacian $L_{sym}$, its smallest eigenvectors from a sparse Lanczos solver (`eigsh`), rows scaled to unit length and our own k-means++ (Ng, Jordan & Weiss). It reproduces the three triangles of the week 7 exercise and matches scikit-learn on the karate club (ARI 1.0 for k = 2 and 3).
-- Product graph: frequent pairs (support ≥ 1e-4) with lift above 1, weighted by log(lift), keeping each product's 10 strongest edges. 3,687 products in 22 components; the largest (3,634 products, 16,583 edges) is clustered, the 21 small ones are single-brand product lines.
-- The sparse solver gives the same 150 eigenvalues as the dense one (difference 3e-15) in 0.6 s instead of 6.0 s.
-- A single Fiedler split is useless here: the unnormalised Laplacian cuts off one product, the normalised one the 9 wines and beers.
-- Design choices, compared without the category labels: raw lift gives high modularity by isolating tiny niche groups while one cluster keeps 35–50% of the products; log(lift) with the top-10 sparsification keeps the largest cluster near 20%.
-- k = 50 has the highest modularity (0.59) among k = 10…134; the eigengap points to k = 131, which has lower modularity.
-- At k = 50: NJW reaches modularity 0.590, recursive bipartition 0.567, the unnormalised Laplacian only 0.012 (one cluster of 3,566 products).
-- Agreement with the real categories is weak but above chance: AMI 0.14 with departments and 0.14 with aisles (random labels: 0.00). The purest clusters are product lines and shopping missions (kombucha, cold-pressed juices, ice cream, flavoured waters, fruit bars, baby food), the large ones mix departments.
+- Our own implementation: normalised Laplacian, its k smallest eigenvectors (sparse solver `eigsh`), rows scaled to unit length (Ng, Jordan & Weiss) and our own k-means++. It is checked by hand on a small graph (three connected triangles) and its modularity equals networkx's.
+- The product graph: 3,634 products, edges with lift above 1 weighted by log(lift), keeping the 10 strongest edges of each product. The 21 tiny components (one brand's product line each) are left out.
+- The sparse solver computes the 150 smallest eigenvectors in under a second; a dense solver needs several seconds, growing as n³.
+- A single split by the Fiedler vector (as in the lecture) is not balanced: it cuts off one product (unnormalised Laplacian) or the nine wines and beers (normalised).
+- The eigengap gives no clear number of clusters; modularity is highest at k = 50 (0.59).
+- At k = 50: NJW 0.590 (largest cluster 711 products), recursive bipartition 0.561 (largest 454), unnormalised Laplacian 0.012 (3,566 of 3,634 products in one cluster). Normalisation is essential.
+- Agreement with the real categories is weak but not random: AMI 0.14 with departments and aisles, against 0.00 for shuffled labels. The pure clusters are product lines and shopping missions (Greek yogurts, baby food, sparkling waters, kombucha, ice cream, wines and beers); the large clusters mix departments around everyday staples.
 
 **Louvain**
 - Our own implementation: moving single vertices by modularity gain, then collapsing every community into one vertex. It is checked by hand on a small graph and against networkx on the karate club.
@@ -150,7 +149,7 @@ On macOS, LightGBM also needs OpenMP (`brew install libomp`); see the
 |---|---|---|
 | `01_data_apriori` | the six files and integrity checks, descriptive statistics, chunked basket loading, train/validation/test split, A-Priori (toy example, brute-force check, full data), frequent triples | ~1 min |
 | `02_pcy_rules_recommender` | PCY step by step on the toy example, PCY = A-Priori, bucket-size experiment, association rules, rule-based recommender (tuned on validation, evaluated once on test), same-basket vs next-basket analysis | ~6 min |
-| `03_spectral_clustering` | product graph, spectral clustering, cluster count selection, comparison with product categories | ~45 s |
+| `03_spectral_clustering` | toy graph checks, product graph and its components, eigenvalues (dense vs. sparse), Fiedler split, graph design choices, choice of k, method comparison, clusters vs. departments and aisles | ~1 min |
 | `04_louvain` | Louvain on a toy graph and the karate club (checked against networkx), the product graph, levels of the hierarchy, stability over 20 vertex orders, resolution parameter, communities vs. departments and aisles | ~4.5 s |
 | `05_lightgbm_recommender` | feature checks, saved user split, candidate coverage, LightGBM validation tuning, feature importance, test comparison and prediction export | ~2.5 min |
 | `06_mining_benchmark` | A-Priori, PCY, Multistage and Multihash at four thresholds: time per pass, peak memory, candidate pairs, frequent buckets | ~2 min |
