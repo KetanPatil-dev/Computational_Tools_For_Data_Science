@@ -4,13 +4,14 @@ Frequent-itemset mining on 3.2M real grocery baskets from the Instacart Online G
 A-Priori and PCY are our own implementations, compiled with numba.
 LightGBM adds a supervised next-basket recommender using the LightGBM library.
 
-The notebooks cover five parts of the project:
+The notebooks cover six parts of the project:
 
 - **Data preparation and A-Priori** (`notebooks/01_data_apriori.ipynb`)
 - **PCY, association rules and the rule-based recommender** (`notebooks/02_pcy_rules_recommender.ipynb`)
 - **Spectral clustering** (`notebooks/03_spectral_clustering.ipynb`)
 - **Louvain communities** (`notebooks/04_louvain.ipynb`)
 - **LightGBM next-basket recommender** (`notebooks/05_lightgbm_recommender.ipynb`)
+- **Mining benchmark: A-Priori vs. PCY, Multistage and Multihash** (`notebooks/06_mining_benchmark.ipynb`)
 
 ## Results
 
@@ -33,6 +34,19 @@ The notebooks cover five parts of the project:
   | 2^24 | 22 MB | 10 MB |
 
   With 2^18 buckets every bucket is frequent, so PCY ends up counting all 34.7M pairs.
+
+**Mining benchmark** (notebook 06: same baskets and thresholds, each run in a fresh process, 2^22 buckets)
+- All four methods return identical pairs and counts at every threshold.
+
+  | Support | A-Priori | PCY | Multistage | Multihash |
+  |---|---|---|---|---|
+  | 1e-4 | 236 MB, 2.3 s | 55 MB, 5.5 s | 31 MB, 7.6 s | 36 MB, 6.0 s |
+  | 5e-5 | 580 MB, 2.7 s | 138 MB, 8.2 s | 52 MB, 8.8 s | 79 MB, 8.2 s |
+  | 2e-5 | 1,089 MB, 3.9 s | 437 MB, 13.8 s | 182 MB, 14.0 s | 478 MB, 16.0 s |
+
+- A-Priori's memory grows with the square of the frequent items: 2.2× more frequent items from 1e-4 to 2e-5 means about 5× more memory. At 2e-5 it keeps counters for 294M pairs, of which 428k are frequent; PCY counts 8.0M, Multistage 1.4M.
+- A-Priori is the fastest at every threshold: PCY trades time (hashing every pair in pass 1, hash lookups in the last pass) for memory.
+- Multihash is worse than PCY at low support: its two half-size tables are 57% frequent at 2e-5 (PCY: 19%).
 
 **Rule-based recommender**
 - Tuned on the validation users, then evaluated once on the 65,444 test users.
@@ -138,6 +152,7 @@ On macOS, LightGBM also needs OpenMP (`brew install libomp`); see the
 | `03_spectral_clustering` | toy graph checks, product graph and its components, eigenvalues (dense vs. sparse), Fiedler split, graph design choices, choice of k, method comparison, clusters vs. departments and aisles | ~1 min |
 | `04_louvain` | Louvain on a toy graph and the karate club (checked against networkx), the product graph, levels of the hierarchy, stability over 20 vertex orders, resolution parameter, communities vs. departments and aisles | ~4.5 s |
 | `05_lightgbm_recommender` | feature checks, saved user split, candidate coverage, LightGBM validation tuning, feature importance, test comparison and prediction export | ~2.5 min |
+| `06_mining_benchmark` | A-Priori, PCY, Multistage and Multihash at four thresholds: time per pass, peak memory, candidate pairs, frequent buckets | ~2 min |
 
 Notebook 05 uses the saved split from 01 and the saved rule predictions from 02 for
 comparison. Training and validation feature frames are held in memory;
@@ -156,7 +171,8 @@ python -m unittest discover -s tests -v
 | `src/data.py` | loading, chunked basket loader with cache (CSR arrays), held-out next baskets, user split |
 | `src/apriori.py` | A-Priori (triangular matrix), frequent triples, association rules |
 | `src/pcy.py` | PCY, Multistage, Multihash |
-| `src/hashcount.py` | open-addressing hash table for sparse pair and triple counts |
+| `src/hashcount.py` | open-addressing hash table for sparse pair and triple counts, item counting |
+| `src/benchmark.py` | runs each mining method in its own process and records time per pass and peak memory |
 | `src/recommend.py` | rule-based recommender, precision / recall / hit-rate@k |
 | `src/spectral.py` | product graph, Laplacians, spectral clustering, recursive bipartition |
 | `src/louvain.py` | product graph from the rules, modularity, Louvain (local moves, collapse, levels), community summary |

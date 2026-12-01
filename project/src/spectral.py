@@ -260,8 +260,13 @@ def normalised_cut(W, labels):
 
 
 def cluster_table(labels, ids, products, W=None, top=5):
-    """Summary table with one row per cluster: size, main department and aisle, and its top products"""
+    """Summary table with one row per cluster: size, main department and aisle, and its top products.
 
+    products: product table with product_id, product_name, aisle and department columns
+    (or already indexed by product_id); ids: the product_id of every node."""
+
+    info = products if products.index.name == "product_id" else products.set_index("product_id")
+    info = info.loc[ids]
     df = pd.DataFrame({"cluster": labels, "product": info["product_name"].to_numpy(),
                        "aisle": info["aisle"].to_numpy(), "department": info["department"].to_numpy(),
                        "degree": degrees(W) if W is not None else 0.0})
